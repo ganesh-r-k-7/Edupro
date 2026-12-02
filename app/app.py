@@ -206,7 +206,7 @@ if page == "Executive Dashboard":
 
 elif page == "Course Demand Prediction":
     st.markdown('<div class="main-header">Course Demand Prediction</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-header">Reference enrollment estimate and transparent revenue scenarios for a course configuration</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-header">Enrollment prediction via FastAPI backend with reference estimate fallback</div>', unsafe_allow_html=True)
 
 
     with st.form("prediction_form"):
@@ -228,7 +228,7 @@ elif page == "Course Demand Prediction":
             payment_method = st.selectbox("Payment Method", utils.PAYMENT_METHODS)
             st.caption("Payment method is informational only; it is not used to estimate demand.")
 
-        submitted = st.form_submit_button("Generate Estimate", type="primary")
+        submitted = st.form_submit_button("Generate Prediction", type="primary")
 
     if submitted:
         try:
@@ -238,104 +238,167 @@ elif page == "Course Demand Prediction":
         except ValueError as exc:
             st.error(str(exc))
         else:
+            # Try API prediction first
+            api_result, api_error = utils.predict_enrollment_via_api(
+                course_category=values['course_category'],
+                course_level=values['course_level'],
+                course_price=values['course_price'],
+                course_duration=values['course_duration'],
+                teacher_experience=values['teacher_experience'],
+                teacher_rating=values['teacher_rating'],
+                course_type=values['course_type'],
+                course_rating=values['course_rating'],
+                payment_method=values['payment_method'],
+            )
+
+            # Also get reference estimate for comparison/fallback
             reference, ref_err = utils.cached_enrollment_reference(data_hash, df)
-            if ref_err:
-                st.error(ref_err)
-            else:
+
+            if api_result is not None:
+                # API prediction successful
+                st.success("Prediction retrieved from FastAPI backend")
+                pred_enrollment = api_result.get('predicted_enrollment', 0)
+                model_name = api_result.get('model_name')
+                model_version = api_result.get('model_version')
+
+                st.markdown('<div class="section-title">API Prediction Result</div>', unsafe_allow_html=True)
+                c1, c2, c3 = st.columns(3)
+                kpi_card("Predicted Enrollment", f"{pred_enrollment:.1f}", c1)
+                if model_name:
+                    kpi_card("Model", model_name, c2)
+                if model_version:
+                    kpi_card("Model Version", model_version, c3)
+
                 if values['course_type'] == 'Free' and price != 0:
                     st.info("Free courses are normalized to a $0 course price, matching the historical data.")
+
                 expected_rev = utils.calculate_expected_revenue(
-                    values['course_type'], values['course_price'], reference['mean'])
-                low_rev = utils.calculate_expected_revenue(
-                    values['course_type'], values['course_price'], reference['p10'])
-                high_rev = utils.calculate_expected_revenue(
-                    values['course_type'], values['course_price'], reference['p90'])
+                    values['course_type'], values['course_price'], pred_enrollment)
+                kpi_card("Expected Revenue at Prediction", f"${expected_rev:,.0f}", c3 if not model_version else c1)
 
-                st.markdown('<div class="section-title">Reference Estimate</div>', unsafe_allow_html=True)
-                c1, c2, c3 = st.columns(3)
-                kpi_card("Reference Enrollments", f"{reference['mean']:.0f}", c1)
-                kpi_card("Historical Range", f"{reference['p10']:.0f}–{reference['p90']:.0f}", c2)
-                kpi_card("Expected Revenue at Reference", f"${expected_rev:,.0f}", c3)
                 st.caption(
-                    "The reference value is the historical course-level average across "
-                    f"{reference['n_courses']} courses. It is not a personalized demand forecast. "
-                    f"Revenue range from the 10th–90th percentile enrollment range: "
-                    f"${low_rev:,.0f}–${high_rev:,.0f}."
-                )
-                st.warning(
-                    "The enrollment model does not beat a mean baseline on this dataset. "
-                    "The dashboard therefore shows a historical reference, not a model prediction."
+                    f"Prediction from {model_name or 'model'} "
+                    f"({model_version or 'unknown version'}). "
+                    "This is a model-based prediction using the canonical feature engineering pipeline."
                 )
 
-                if values['course_type'] == 'Free':
-                    st.info("Free courses generate $0 in transaction revenue in this dataset. Pricing scenarios are disabled for Free courses.")
+                # Also show reference for context
+                if reference and not ref_err:
+                    with st.expander("Historical Reference (for context)"):
+                        st.caption(
+                            f"Historical average: {reference['mean']:.1f} enrollments "
+                            f"(10th–90th percentile: {reference['p10']:.0f}–{reference['p90']:.0f}) "
+                            f"across {reference['n_courses']} courses."
+                        )
+                        ref_rev = utils.calculate_expected_revenue(
+                            values['course_type'], values['course_price'], reference['mean'])
+                        st.caption(f"Revenue at historical average: ${ref_rev:,.0f}")
+
+            else:
+                # API unavailable - show reference estimate with clear messaging
+                st.warning(f"API prediction unavailable: {api_error}")
+                st.info("Falling back to historical reference estimate. Configure API_BASE_URL and API_KEY for model predictions.")
+
+                if ref_err:
+                    st.error(ref_err)
                 else:
-                    st.markdown('<div class="section-title">Price Scenario Analysis</div>', unsafe_allow_html=True)
-                    diag = utils.cached_price_diagnostics(data_hash, df)
-                    corr = diag['paid_price_enrollment_corr']
-                    corr_text = 'not defined' if corr is None else f'{corr:.3f}'
+                    if values['course_type'] == 'Free' and price != 0:
+                        st.info("Free courses are normalized to a $0 course price, matching the historical data.")
+                    expected_rev = utils.calculate_expected_revenue(
+                        values['course_type'], values['course_price'], reference['mean'])
+                    low_rev = utils.calculate_expected_revenue(
+                        values['course_type'], values['course_price'], reference['p10'])
+                    high_rev = utils.calculate_expected_revenue(
+                        values['course_type'], values['course_price'], reference['p90'])
+
+                    st.markdown('<div class="section-title">Reference Estimate (Historical Average)</div>', unsafe_allow_html=True)
+                    c1, c2, c3 = st.columns(3)
+                    kpi_card("Reference Enrollments", f"{reference['mean']:.0f}", c1)
+                    kpi_card("Historical Range", f"{reference['p10']:.0f}–{reference['p90']:.0f}", c2)
+                    kpi_card("Expected Revenue at Reference", f"${expected_rev:,.0f}", c3)
+                    st.caption(
+                        "The reference value is the historical course-level average across "
+                        f"{reference['n_courses']} courses. It is not a personalized demand forecast. "
+                        f"Revenue range from the 10th–90th percentile enrollment range: "
+                        f"${low_rev:,.0f}–${high_rev:,.0f}."
+                    )
                     st.warning(
-                        "Price response cannot be estimated from this dataset. "
-                        f"There are {diag['unique_paid_prices']} paid prices across "
-                        f"{diag['n_paid_courses']} paid courses, and "
-                        f"{diag['courses_with_multiple_prices']} course(s) changed price. "
-                        f"The paid price/enrollment correlation is {corr_text}. "
-                        "The table below is an arithmetic what-if analysis, not a demand forecast. "
-                        "No price is recommended."
+                        "The enrollment model does not beat a mean baseline on this dataset. "
+                        "This is a historical reference, not a model prediction."
                     )
 
-                    assumed_change = st.slider(
-                        "Assumed enrollment change versus reference (%)",
-                        min_value=-50, max_value=50, value=0, step=5,
-                        help="Applied equally at every tested price. This is an assumption, not an estimated elasticity."
-                    )
-                    scenario_prices = sorted(set(
-                        [50.0, 100.0, 150.0, 200.0, 250.0, 300.0, 350.0, 400.0, 450.0, 500.0,
-                         round(values['course_price'], 2)]
-                    ))
-                    scenario = utils.get_pricing_scenarios(
-                        values['course_price'], reference['mean'],
-                        assumed_change_pct=assumed_change, prices=scenario_prices)
+            # Price scenario analysis (always available, based on reference or prediction)
+            if values['course_type'] != 'Free':
+                base_enrollment = api_result.get('predicted_enrollment') if api_result else reference['mean']
+                st.markdown('<div class="section-title">Price Scenario Analysis</div>', unsafe_allow_html=True)
+                diag = utils.cached_price_diagnostics(data_hash, df)
+                corr = diag['paid_price_enrollment_corr']
+                corr_text = 'not defined' if corr is None else f'{corr:.3f}'
+                st.warning(
+                    "Price response cannot be estimated from this dataset. "
+                    f"There are {diag['unique_paid_prices']} paid prices across "
+                    f"{diag['n_paid_courses']} paid courses, and "
+                    f"{diag['courses_with_multiple_prices']} course(s) changed price. "
+                    f"The paid price/enrollment correlation is {corr_text}. "
+                    "The table below is an arithmetic what-if analysis, not a demand forecast. "
+                    "No price is recommended."
+                )
 
-                    display = scenario.copy()
-                    display['Price'] = display['Price'].map(lambda x: f"${x:,.2f}")
-                    display['ProjectedEnrollments'] = display['ProjectedEnrollments'].round(1)
-                    display['ProjectedRevenue'] = display['ProjectedRevenue'].map(lambda x: f"${x:,.0f}")
-                    display['BreakEvenEnrollmentChangePct'] = display[
-                        'BreakEvenEnrollmentChangePct'
-                    ].map(lambda x: "n/a" if pd.isna(x) else f"{x:.1f}%")
-                    display = display[[
-                        'Price', 'ProjectedEnrollments', 'ProjectedRevenue',
-                        'BreakEvenEnrollmentChangePct'
-                    ]].rename(columns={
-                        'Price': 'Price',
-                        'ProjectedEnrollments': 'Enrollment Assumption',
-                        'ProjectedRevenue': 'Scenario Revenue',
-                        'BreakEvenEnrollmentChangePct': 'Break-even Enrollment Change',
-                    })
-                    st.dataframe(display.reset_index(drop=True), use_container_width=True)
-                    st.caption(
-                        "Break-even enrollment change is the demand change needed to keep revenue "
-                        "unchanged relative to the current price. Positive values mean enrollment could "
-                        "rise; negative values mean it would need to fall. It is arithmetic, not a forecast."
-                    )
+                assumed_change = st.slider(
+                    "Assumed enrollment change versus baseline (%)",
+                    min_value=-50, max_value=50, value=0, step=5,
+                    help="Applied equally at every tested price. This is an assumption, not an estimated elasticity."
+                )
+                scenario_prices = sorted(set(
+                    [50.0, 100.0, 150.0, 200.0, 250.0, 300.0, 350.0, 400.0, 450.0, 500.0,
+                     round(values['course_price'], 2)]
+                ))
+                scenario = utils.get_pricing_scenarios(
+                    values['course_price'], base_enrollment,
+                    assumed_change_pct=assumed_change, prices=scenario_prices)
 
-                    import plotly.express as px
-                    fig_curve = px.line(
-                        scenario, x='Price', y='ProjectedRevenue', markers=True,
-                        title='Illustrative Revenue Scenario (Assumption: '
-                              f'{assumed_change:+d}% enrollment change)',
-                        labels={'Price': 'Course Price ($)',
-                                'ProjectedRevenue': 'Scenario Revenue ($)'})
-                    fig_curve.add_vline(x=values['course_price'], line_dash='dash',
-                                        line_color='red', annotation_text='Current Price')
-                    fig_curve.update_layout(height=380)
-                    st.plotly_chart(fig_curve, use_container_width=True)
-                    st.caption(
-                        "This chart is not a demand curve. The dataset has one price per course "
-                        "and no within-course price changes, so a price experiment is required "
-                        "before making causal pricing decisions."
-                    )
+                display = scenario.copy()
+                display['Price'] = display['Price'].map(lambda x: f"${x:,.2f}")
+                display['ProjectedEnrollments'] = display['ProjectedEnrollments'].round(1)
+                display['ProjectedRevenue'] = display['ProjectedRevenue'].map(lambda x: f"${x:,.0f}")
+                display['BreakEvenEnrollmentChangePct'] = display[
+                    'BreakEvenEnrollmentChangePct'
+                ].map(lambda x: "n/a" if pd.isna(x) else f"{x:.1f}%")
+                display = display[[
+                    'Price', 'ProjectedEnrollments', 'ProjectedRevenue',
+                    'BreakEvenEnrollmentChangePct'
+                ]].rename(columns={
+                    'Price': 'Price',
+                    'ProjectedEnrollments': 'Enrollment Assumption',
+                    'ProjectedRevenue': 'Scenario Revenue',
+                    'BreakEvenEnrollmentChangePct': 'Break-even Enrollment Change',
+                })
+                st.dataframe(display.reset_index(drop=True), use_container_width=True)
+                st.caption(
+                    "Break-even enrollment change is the demand change needed to keep revenue "
+                    "unchanged relative to the current price. Positive values mean enrollment could "
+                    "rise; negative values mean it would need to fall. It is arithmetic, not a forecast."
+                )
+
+                import plotly.express as px
+                baseline_label = "API Prediction" if api_result else "Historical Reference"
+                fig_curve = px.line(
+                    scenario, x='Price', y='ProjectedRevenue', markers=True,
+                    title=f'Illustrative Revenue Scenario (Baseline: {baseline_label}, '
+                          f'Assumption: {assumed_change:+d}% enrollment change)',
+                    labels={'Price': 'Course Price ($)',
+                            'ProjectedRevenue': 'Scenario Revenue ($)'})
+                fig_curve.add_vline(x=values['course_price'], line_dash='dash',
+                                    line_color='red', annotation_text='Current Price')
+                fig_curve.update_layout(height=380)
+                st.plotly_chart(fig_curve, use_container_width=True)
+                st.caption(
+                    "This chart is not a demand curve. The dataset has one price per course "
+                    "and no within-course price changes, so a price experiment is required "
+                    "before making causal pricing decisions."
+                )
+            elif values['course_type'] == 'Free':
+                st.info("Free courses generate $0 in transaction revenue in this dataset. Pricing scenarios are disabled for Free courses.")
 
 
 # ─── Page 3: Revenue Forecasting ─────────────────────────────────────────────

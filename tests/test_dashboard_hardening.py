@@ -9,9 +9,7 @@ pytest.importorskip('streamlit')
 pytest.importorskip('plotly')
 
 import joblib
-
 from streamlit.testing.v1 import AppTest
-
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_PATH = os.path.join(ROOT, 'app', 'app.py')
@@ -105,7 +103,7 @@ def test_prediction_price_400_workflow(monkeypatch):
     app = _make_app(monkeypatch)
     app.radio[0].set_value('Course Demand Prediction').run()
     _widget(app.number_input, 'Course Price ($)').set_value(400.0)
-    _widget(app.button, 'Generate Estimate').click().run()
+    _widget(app.button, 'Generate Prediction').click().run()
     assert not app.exception, app.exception
     assert not app.error
     assert len(app.dataframe) >= 1
@@ -115,7 +113,7 @@ def test_prediction_paid_zero_price_is_rejected(monkeypatch):
     app = _make_app(monkeypatch)
     app.radio[0].set_value('Course Demand Prediction').run()
     _widget(app.number_input, 'Course Price ($)').set_value(0.0)
-    _widget(app.button, 'Generate Estimate').click().run()
+    _widget(app.button, 'Generate Prediction').click().run()
     assert not app.exception, app.exception
     assert any('Paid courses require' in item.value for item in app.error)
 

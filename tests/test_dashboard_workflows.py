@@ -9,9 +9,7 @@ pytest.importorskip('streamlit')
 pytest.importorskip('plotly')
 
 import joblib
-
 from streamlit.testing.v1 import AppTest
-
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_PATH = os.path.join(ROOT, 'app', 'app.py')
@@ -56,7 +54,7 @@ def test_prediction_paid_price_500_workflow(monkeypatch):
     app = _make_app(monkeypatch)
     app.radio[0].set_value('Course Demand Prediction').run()
     _widget(app.number_input, 'Course Price ($)').set_value(500.0)
-    _widget(app.button, 'Generate Estimate').click().run()
+    _widget(app.button, 'Generate Prediction').click().run()
 
     assert not app.exception, app.exception
     assert not app.error
@@ -70,7 +68,7 @@ def test_prediction_free_course_normalizes_price(monkeypatch):
     app.radio[0].set_value('Course Demand Prediction').run()
     _widget(app.selectbox, 'Course Type').set_value('Free')
     _widget(app.number_input, 'Course Price ($)').set_value(99.0)
-    _widget(app.button, 'Generate Estimate').click().run()
+    _widget(app.button, 'Generate Prediction').click().run()
 
     assert not app.exception, app.exception
     assert not app.error

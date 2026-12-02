@@ -36,6 +36,28 @@ ROOT_DIR = os.path.dirname(BASE_DIR)
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
+# Import API client
+try:
+    from app.api_client import (
+        EnrollmentPredictionClient,
+        APIClientError,
+        APIConfigurationError,
+        APIAuthenticationError,
+        APIValidationError,
+        APIRateLimitError,
+        APIServiceUnavailableError,
+        APIConnectionError,
+    )
+except ImportError:
+    EnrollmentPredictionClient = None
+    APIClientError = None
+    APIConfigurationError = None
+    APIAuthenticationError = None
+    APIValidationError = None
+    APIRateLimitError = None
+    APIServiceUnavailableError = None
+    APIConnectionError = None
+
 # Backward-compatible constants for app.py and tests
 # Prefer Parquet when available, fall back to CSV
 _DATA_CSV = os.path.join(BASE_DIR, '..', 'data', 'processed_data.csv')
@@ -447,3 +469,93 @@ def get_pricing_scenarios(
     return revenue_scenarios(
         base_price, reference_enrollments, assumed_change_pct, prices
     )
+
+
+# ─── API Prediction Integration ──────────────────────────────────────────────────
+
+def get_api_client() -> EnrollmentPredictionClient | None:
+    """
+    Get an API client configured from Streamlit secrets or environment variables.
+
+    Returns None if the API client module is not available or not configured.
+    """
+    if EnrollmentPredictionClient is None:
+        return None
+    try:
+        return EnrollmentPredictionClient.from_streamlit_secrets()
+    except (APIConfigurationError, Exception):
+        return None
+
+
+def predict_enrollment_via_api(
+    course_category: str,
+    course_level: str,
+    course_price: float,
+    course_duration: float,
+    teacher_experience: float,
+    teacher_rating: float,
+    course_type: str = "Paid",
+    course_rating: float = 4.0,
+    payment_method: str = "Credit Card",
+) -> tuple[dict | None, str | None]:
+    """
+    Request an enrollment prediction from the FastAPI backend.
+
+    Returns:
+        Tuple of (prediction_dict, error_message).
+        On success: ({"predicted_enrollment": float, "model_name": str, ...}, None)
+        On failure: (None, "error message")
+    """
+    client = get_api_client()
+    if client is None:
+        return None, "API client not available. Check API_BASE_URL and API_KEY configuration."
+
+    try:
+        with client:
+            result = client.predict_enrollment(
+                course_category=course_category,
+                course_level=course_level,
+                course_price=course_price,
+                course_duration=course_duration,
+                teacher_experience=teacher_experience,
+                teacher_rating=teacher_rating,
+                course_type=course_type,
+                course_rating=course_rating,
+                payment_method=payment_method,
+            )
+        return result, None
+    except APIConfigurationError as exc:
+        return None, f"API configuration error: {exc}"
+    except APIAuthenticationError as exc:
+        return None, "Authentication failed. Check API key."
+    except APIValidationError as exc:
+        return None, f"Invalid input: {exc}"
+    except APIRateLimitError as exc:
+        return None, "Rate limit exceeded. Please try again later."
+    except APIServiceUnavailableError as exc:
+        return None, "Prediction service temporarily unavailable. Model may not be loaded."
+    except APIConnectionError as exc:
+        return None, f"Cannot connect to prediction service: {exc}"
+    except APIClientError as exc:
+        return None, f"API error: {exc}"
+    except Exception as exc:
+        return None, f"Unexpected error: {exc}"
+
+
+def check_api_health() -> tuple[dict | None, str | None]:
+    """
+    Check the health of the FastAPI backend.
+
+    Returns:
+        Tuple of (health_dict, error_message).
+    """
+    client = get_api_client()
+    if client is None:
+        return None, "API client not configured."
+
+    try:
+        with client:
+            result = client.health_check()
+        return result, None
+    except Exception as exc:
+        return None, f"Health check failed: {exc}"
