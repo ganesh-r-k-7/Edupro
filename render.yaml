@@ -1,0 +1,74 @@
+# Render Infrastructure as Code Configuration
+# Deploy with: render deploy --config render.yaml
+# Requires: Render CLI (npm install -g @render/cli)
+
+version: "1"
+
+services:
+  - type: web
+    name: edupro-api
+    runtime: docker
+    repo: https://github.com/ganesh-r-k-7/Edupro
+    branch: main
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    region: oregon
+    autoDeploy: true
+    healthCheckPath: /health/live
+    envVars:
+      - key: ENVIRONMENT
+        value: staging
+      - key: AUTH_ENABLED
+        value: "true"
+      - key: API_KEY_HEADER
+        value: X-API-Key
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_REQUESTS
+        value: "100"
+      - key: RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: CORS_ENABLED
+        value: "true"
+      - key: CORS_ALLOW_CREDENTIALS
+        value: "false"
+      - key: CORS_ALLOW_METHODS
+        value: "GET,POST,OPTIONS"
+      - key: CORS_ALLOW_HEADERS
+        value: "*"
+      - key: TRUSTED_HOSTS_ENABLED
+        value: "true"
+      - key: MAX_REQUEST_SIZE_MB
+        value: "10"
+      - key: DATA_DIR
+        value: /app/data
+      - key: MODELS_DIR
+        value: /app/models
+      - key: REGISTRY_DIR
+        value: /app/models/registry
+      - key: LOG_LEVEL
+        value: INFO
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_REQUEST_TIMING
+        value: "true"
+      - key: HEALTH_CHECK_DETAILED
+        value: "true"
+      # Secrets (set via Render Dashboard or CLI)
+      - key: API_KEYS
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: TRUSTED_HOSTS
+        sync: false
+    disk:
+      - name: edupro-data
+        mountPath: /app/data
+        sizeGB: 1
+      - name: edupro-models
+        mountPath: /app/models
+        sizeGB: 2
+
+# Note: CORS_ORIGINS, TRUSTED_HOSTS, and API_KEYS must be configured
+# in Render Dashboard after initial deploy, as they depend on the
+# assigned service URL and generated API keys.

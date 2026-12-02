@@ -47,6 +47,10 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/models ./models
 
+# Copy entrypoint script
+COPY docker-entrypoint.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
 # Create directories for data and registry with correct permissions
 RUN mkdir -p /app/data /app/models/registry && \
     chown -R edupro:edupro /app
@@ -66,12 +70,12 @@ ENV PYTHONUNBUFFERED=1 \
     LOG_FORMAT=json \
     LOG_LEVEL=INFO
 
-# Expose port
+# Expose port (Render overrides with PORT env var)
 EXPOSE 8000
 
-# Health check
+# Health check (uses fixed port 8000 for internal check; actual port from $PORT)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8000/health/live || exit 1
 
-# Run the API server
-CMD ["uvicorn", "edup.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Run the API server via entrypoint (handles Render's dynamic PORT)
+ENTRYPOINT ["docker-entrypoint.sh"]
