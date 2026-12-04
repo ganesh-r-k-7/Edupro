@@ -51,9 +51,9 @@ COPY --from=builder /app/models ./models
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-# Create directories for data and registry with correct permissions
-RUN mkdir -p /app/data /app/models/registry && \
-    chown -R edupro:edupro /app
+# Create directories for persistent storage with correct permissions
+RUN mkdir -p /app/persistent/data /app/persistent/models/registry && \
+    chown -R edupro:edupro /app/persistent
 
 # Switch to non-root user
 USER edupro
@@ -64,9 +64,9 @@ ENV PYTHONUNBUFFERED=1 \
     ENVIRONMENT=production \
     API_HOST=0.0.0.0 \
     API_PORT=8000 \
-    DATA_DIR=/app/data \
-    MODELS_DIR=/app/models \
-    REGISTRY_DIR=/app/models/registry \
+    DATA_DIR=/app/persistent/data \
+    MODELS_DIR=/app/persistent/models \
+    REGISTRY_DIR=/app/persistent/models/registry \
     LOG_FORMAT=json \
     LOG_LEVEL=INFO
 

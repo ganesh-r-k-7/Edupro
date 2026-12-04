@@ -117,9 +117,9 @@ class Settings(BaseSettings):
     )
 
     # ─── Paths ───────────────────────────────────────────────────────────────────
-    data_dir: str = Field(default="data", description="Data directory path")
-    models_dir: str = Field(default="models", description="Models directory path")
-    registry_dir: str = Field(default="models/registry", description="Model registry directory path")
+    data_dir: str = Field(default="/app/persistent/data", description="Data directory path")
+    models_dir: str = Field(default="/app/persistent/models", description="Models directory path")
+    registry_dir: str = Field(default="/app/persistent/models/registry", description="Model registry directory path")
 
     # ─── Logging ─────────────────────────────────────────────────────────────────
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
