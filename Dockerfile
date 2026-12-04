@@ -73,9 +73,9 @@ ENV PYTHONUNBUFFERED=1 \
 # Expose port (Render overrides with PORT env var)
 EXPOSE 8000
 
-# Health check (uses fixed port 8000 for internal check; actual port from $PORT)
+# Health check (uses dynamic PORT from environment, defaults to 8000)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/health/live || exit 1
+    CMD curl -f http://localhost:${PORT:-8000}/health/live || exit 1
 
 # Run the API server via entrypoint (handles Render's dynamic PORT)
 ENTRYPOINT ["docker-entrypoint.sh"]

@@ -12,7 +12,7 @@ services:
     branch: main
     dockerfilePath: ./Dockerfile
     plan: starter
-    region: oregon
+    region: singapore
     autoDeploy: true
     healthCheckPath: /health/live
     envVars:
