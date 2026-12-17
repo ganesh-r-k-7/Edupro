@@ -562,5 +562,48 @@ elif page == "Category Analytics":
     st.markdown('<div class="section-title">Category Deep Dive</div>', unsafe_allow_html=True)
     selected_cat = st.selectbox("Select Category", utils.COURSE_CATEGORIES)
     cat_df = df[df['CourseCategory'] == selected_cat]
+if len(cat_df) == 0:
+        st.warning("No data available for this category.")
+    else:
+        c1, c2, c3, c4 = st.columns(4)
+        kpi_card("Category Revenue", f"${cat_df['Amount'].sum():,.0f}", c1)
+        kpi_card("Enrollments", f"{len(cat_df):,}", c2)
+        kpi_card("Avg Course Rating", f"{cat_df['CourseRating'].mean():.2f}", c3)
+        kpi_card("Avg Price (all courses)", f"${cat_df['CoursePrice'].mean():.2f}", c4)
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            level_rev = cat_df.groupby('CourseLevel')['Amount'].sum().reset_index()
+            fig_lv = px.pie(level_rev, names='CourseLevel', values='Amount',
+                            title=f'{selected_cat}: Revenue by Course Level',
+                            color_discrete_sequence=['#1f77b4', '#4c9be8', '#89c4f4'])
+            st.plotly_chart(fig_lv, use_container_width=True)
+
+        with col_b:
+            cat_monthly = cat_df.groupby(cat_df['TransactionDate'].dt.to_period('M'))['Amount'].sum().reset_index()
+            cat_monthly['TransactionDate'] = cat_monthly['TransactionDate'].astype(str)
+            fig_cm = px.bar(cat_monthly, x='TransactionDate', y='Amount',
+                            title=f'{selected_cat}: Monthly Revenue',
+                            labels={'Amount': 'Revenue ($)', 'TransactionDate': 'Month'},
+                            color='Amount', color_continuous_scale='Blues')
+            fig_cm.update_layout(xaxis_tickangle=-30, coloraxis_showscale=False)
+            st.plotly_chart(fig_cm, use_container_width=True)
+
+        st.markdown('<div class="section-title">Course-Level Breakdown</div>', unsafe_allow_html=True)
+        course_perf = cat_df.groupby(['CourseID', 'CourseName']).agg(
+            Revenue=('Amount', 'sum'),
+            Enrollments=('TransactionID', 'count'),
+            AvgRating=('CourseRating', 'mean'),
+            Price=('CoursePrice', 'first'),
+            Level=('CourseLevel', 'first'),
+        ).reset_index().sort_values('Revenue', ascending=False)
+        st.dataframe(course_perf[['CourseName', 'Level', 'Price', 'Revenue', 'Enrollments', 'AvgRating']].round(2).reset_index(drop=True),
+                     use_container_width=True)
+
+        st.markdown('<div class="section-title">Strategic Insights</div>', unsafe_allow_html=True)
+        avg_rev_enroll = cat_df['Amount'].sum() / len(cat_df) if len(cat_df) > 0 else 0
+        top_course = course_perf.iloc[0]['CourseName'] if len(course_perf) > 0 else 'N/A'
+        st.markdown(f'<div class="insight-box"><strong>Top Course:</strong> "{top_course}" has the highest historical revenue in {selected_cat}. This is a descriptive observation, not a causal recommendation.</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="insight-box"><strong>Revenue Efficiency:</strong> Average revenue per enrollment in {selected_cat} is <strong>${avg_rev_enroll:.2f}</strong>, including free enrollments. Paid/free is a course-level attribute here, so this is not a learner conversion rate.</div>', unsafe_allow_html=True)
 
     
